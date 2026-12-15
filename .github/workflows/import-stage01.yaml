@@ -1,13 +1,14 @@
-name: NodeAevor Stage 01 source import
+name: NodeAevor Stage 01 authorized source publication
 on:
   push:
     branches: [main]
     paths: ['.github/workflows/import-stage01.yaml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
+  actions: read
 jobs:
-  import:
+  publish:
     if: github.repository == 'ParadoxStudioss/NodeAevor-wings' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -15,68 +16,86 @@ jobs:
       group: nodeaevor-stage01-import
       cancel-in-progress: false
     env:
-      UPSTREAM_URL: https://github.com/pterodactyl/wings.git
+      EXPECTED_TREE: e744c1272e57f13618d30b287bed3abd64146ff4
       UPSTREAM_COMMIT: 4ff4cae99a0c84c3823013ec91d381701d232a2d
-      UPSTREAM_TREE: b77e42456d2b245bf82f6ba36f9b3233959af752
-      CANDIDATE_TREE: e744c1272e57f13618d30b287bed3abd64146ff4
-      PATCH_SHA256: 3443766e3ba92d4a6174a1179f798c238cb67e3077cddf7904683272b6d098f8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - name: Verify and import the exact source checkpoint
-        shell: bash
+      - name: Refuse to overwrite an existing stage branch
         run: |
           set -euo pipefail
-          bootstrap_commit=$(git rev-parse HEAD)
-          existing=$(git ls-remote --heads origin refs/heads/upstream refs/heads/stage/01)
-          test -z "$existing" || { echo "Import refs already exist; refuse overwrite"; exit 1; }
-          patch_file=.nodeaevor-import/stage01.patch.b64
-          printf '%s  %s\n' "$PATCH_SHA256" "$patch_file" | sha256sum --check --strict
-          base64 --decode "$patch_file" | gzip --decompress > "$RUNNER_TEMP/nodeaevor-stage01.patch"
-          git -c http.https://github.com/.extraheader= fetch --no-tags "$UPSTREAM_URL" "$UPSTREAM_COMMIT"
-          test "$(git rev-parse "$UPSTREAM_COMMIT^{tree}")" = "$UPSTREAM_TREE"
-          git worktree add --detach "$RUNNER_TEMP/nodeaevor-source" "$UPSTREAM_COMMIT"
-          cd "$RUNNER_TEMP/nodeaevor-source"
-          git apply --index --binary --whitespace=nowarn "$RUNNER_TEMP/nodeaevor-stage01.patch"
+          test -z "$(git ls-remote --heads origin refs/heads/stage/01)" || { echo "Stage branch already exists; no overwrite"; exit 1; }
+      - run: bash .nodeaevor-import/reconstruct-ci.sh
+      - name: Verify the exact tree and create the source commit
+        working-directory: ${{ runner.temp }}/nodeaevor-source
+        run: |
+          set -euo pipefail
           actual_tree=$(git write-tree)
-          test "$actual_tree" = "$CANDIDATE_TREE"
-          git config user.name "NIXIE Engineering Intelligence"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          cat > "$RUNNER_TEMP/commit-message" <<'MESSAGE'
-          [NIXIE::SYSTEM] chore(baseline): publish checksum-verified Stage 01 wings source checkpoint
+          test "$actual_tree" = "$EXPECTED_TREE"
+          test "$(git ls-tree --name-only "$actual_tree" .github)" = ".github"
+          test "$(git ls-tree -r --name-only "$actual_tree" .github/workflows/)" = ".github/workflows/nodeaevor-ci.yaml"
+          bootstrap_commit=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
+          export GIT_AUTHOR_NAME="NIXIE Engineering Intelligence"
+          export GIT_AUTHOR_EMAIL="nixie@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+          export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          cat > "$RUNNER_TEMP/nodeaevor-commit-message" <<'MESSAGE'
+          [NIXIE::SYSTEM] chore(publication): publish verified Stage 01 Wings source
 
           NIXIE // ENGINEERING INTELLIGENCE
           OPERATION: CHANGESET_PUBLICATION
           TARGET: NODEAEVOR
           SUBSYSTEM: WINGS_BASELINE_AND_COMPATIBILITY
           STAGE: 01
-          STATUS: CHECKPOINT_BLOCKED
+          STATUS: AUTOMATED_QUALIFICATION_PASSED_LIVE_GATES_PENDING
 
           [ ANALYSIS ]
-          Reconstruct the local Stage 01 candidate against the exact upstream release tree. Preserve the genuine upstream commit as first parent and the repository bootstrap as second parent.
+          Reconstruct the exact local source checkpoint 7abd230 from the verified Pterodactyl release tree. Preserve upstream provenance and the bootstrap history.
 
           [ EXECUTION ]
-          Preserve Go module identity, source runtime behavior, dependency lock inputs, daemon credentials, config, SFTP and storage compatibility requirements. Isolate upstream publisher workflows and prepare read-only pinned Go CI. Local syntax and manifest checks passed; compilation and Docker/daemon acceptance remain pending.
-
-          [ SECURITY ]
-          Verify the source patch SHA-256, upstream Git tree and resulting candidate Git tree before publishing. No production credentials, deployment or release publishing. Do not execute imported application code in this import operation.
+          Publish the complete Wings source with the original runtime contracts, credentials, Go module lock inputs, protected path checks and isolated validation workflow.
 
           [ VALIDATION ]
-          Import checks establish exact source identity only. Complete build, integration and migration verification are separate gates, and have not yet passed.
+          Verify the exact candidate Git tree e744c1272e57f13618d30b287bed3abd64146ff4. Previous Go vet, unit tests, race tests and candidate binary compilation passed. Re-run normal branch CI on this published tree.
 
-          [ MIGRATION INTEGRITY ]
-          Retain all existing customer data and daemon identity. No customer database or node has been modified.
+          [ SECURITY ]
+          No production configuration, data, release or deployment. Only the NodeAevor validation workflow is active in the candidate. Dedicated publication credential is confined to the final push step.
 
           [ SYSTEM STATE ]
-          Stage 01 is blocked on runtime verification; this is a source checkpoint, not a release.
+          Stage 01 remains a development checkpoint. Live integration and rollback acceptance are outstanding.
 
           [ DIRECTIVE ]
-          Run the candidate CI and disposable compatibility matrix. No Stage 02 without completed gates and owner authorization.
+          Preserve main and do not publish the raw upstream branch. Continue the recorded acceptance work without marking Stage 01 complete.
 
           — NIXIE
           ENGINEERING INTELLIGENCE
           MESSAGE
-          candidate_commit=$(git commit-tree "$actual_tree" -p "$UPSTREAM_COMMIT" -p "$bootstrap_commit" -F "$RUNNER_TEMP/commit-message")
-          git push --atomic origin "$UPSTREAM_COMMIT:refs/heads/upstream" "$candidate_commit:refs/heads/stage/01"
-          printf 'Verified source branch commit: %s\n' "$candidate_commit"
+          git commit-tree "$actual_tree" -p "$UPSTREAM_COMMIT" -p "$bootstrap_commit" -F "$RUNNER_TEMP/nodeaevor-commit-message" > "$RUNNER_TEMP/nodeaevor-publish-commit"
+          printf 'Verified source tree: %s\n' "$actual_tree"
+      - name: Publish only the verified development branch
+        env:
+          NODEAEVOR_IMPORT_TOKEN: ${{ secrets.NODEAEVOR_IMPORT_TOKEN }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          test -n "$NODEAEVOR_IMPORT_TOKEN" || { echo "Import secret missing"; exit 1; }
+          candidate=$(cat "$RUNNER_TEMP/nodeaevor-publish-commit")
+          test "$(git rev-parse "$candidate^{tree}")" = "$EXPECTED_TREE"
+          test -z "$(git ls-remote --heads origin refs/heads/stage/01)" || { echo "Stage branch already exists; no overwrite"; exit 1; }
+          umask 077
+          askpass=$(mktemp "$RUNNER_TEMP/nodeaevor-askpass.XXXXXX")
+          trap 'rm -f "$askpass"' EXIT
+          cat > "$askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$NODEAEVOR_IMPORT_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASKPASS
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass"
+          git -c credential.helper= -c core.hooksPath=/dev/null -c http.followRedirects=false push --porcelain https://github.com/ParadoxStudioss/NodeAevor-wings.git "$candidate:refs/heads/stage/01"
+          printf 'Published commit: %s\n' "$candidate"
