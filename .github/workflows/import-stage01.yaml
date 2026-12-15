@@ -1,0 +1,82 @@
+name: NodeAevor Stage 01 source import
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-stage01.yaml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'ParadoxStudioss/NodeAevor-wings' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: nodeaevor-stage01-import
+      cancel-in-progress: false
+    env:
+      UPSTREAM_URL: https://github.com/pterodactyl/wings.git
+      UPSTREAM_COMMIT: 4ff4cae99a0c84c3823013ec91d381701d232a2d
+      UPSTREAM_TREE: b77e42456d2b245bf82f6ba36f9b3233959af752
+      CANDIDATE_TREE: e744c1272e57f13618d30b287bed3abd64146ff4
+      PATCH_SHA256: 3443766e3ba92d4a6174a1179f798c238cb67e3077cddf7904683272b6d098f8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Verify and import the exact source checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          bootstrap_commit=$(git rev-parse HEAD)
+          existing=$(git ls-remote --heads origin refs/heads/upstream refs/heads/stage/01)
+          test -z "$existing" || { echo "Import refs already exist; refuse overwrite"; exit 1; }
+          patch_file=.nodeaevor-import/stage01.patch.b64
+          printf '%s  %s\n' "$PATCH_SHA256" "$patch_file" | sha256sum --check --strict
+          base64 --decode "$patch_file" | gzip --decompress > "$RUNNER_TEMP/nodeaevor-stage01.patch"
+          git -c http.https://github.com/.extraheader= fetch --no-tags "$UPSTREAM_URL" "$UPSTREAM_COMMIT"
+          test "$(git rev-parse "$UPSTREAM_COMMIT^{tree}")" = "$UPSTREAM_TREE"
+          git worktree add --detach "$RUNNER_TEMP/nodeaevor-source" "$UPSTREAM_COMMIT"
+          cd "$RUNNER_TEMP/nodeaevor-source"
+          git apply --index --binary --whitespace=nowarn "$RUNNER_TEMP/nodeaevor-stage01.patch"
+          actual_tree=$(git write-tree)
+          test "$actual_tree" = "$CANDIDATE_TREE"
+          git config user.name "NIXIE Engineering Intelligence"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          cat > "$RUNNER_TEMP/commit-message" <<'MESSAGE'
+          [NIXIE::SYSTEM] chore(baseline): publish checksum-verified Stage 01 wings source checkpoint
+
+          NIXIE // ENGINEERING INTELLIGENCE
+          OPERATION: CHANGESET_PUBLICATION
+          TARGET: NODEAEVOR
+          SUBSYSTEM: WINGS_BASELINE_AND_COMPATIBILITY
+          STAGE: 01
+          STATUS: CHECKPOINT_BLOCKED
+
+          [ ANALYSIS ]
+          Reconstruct the local Stage 01 candidate against the exact upstream release tree. Preserve the genuine upstream commit as first parent and the repository bootstrap as second parent.
+
+          [ EXECUTION ]
+          Preserve Go module identity, source runtime behavior, dependency lock inputs, daemon credentials, config, SFTP and storage compatibility requirements. Isolate upstream publisher workflows and prepare read-only pinned Go CI. Local syntax and manifest checks passed; compilation and Docker/daemon acceptance remain pending.
+
+          [ SECURITY ]
+          Verify the source patch SHA-256, upstream Git tree and resulting candidate Git tree before publishing. No production credentials, deployment or release publishing. Do not execute imported application code in this import operation.
+
+          [ VALIDATION ]
+          Import checks establish exact source identity only. Complete build, integration and migration verification are separate gates, and have not yet passed.
+
+          [ MIGRATION INTEGRITY ]
+          Retain all existing customer data and daemon identity. No customer database or node has been modified.
+
+          [ SYSTEM STATE ]
+          Stage 01 is blocked on runtime verification; this is a source checkpoint, not a release.
+
+          [ DIRECTIVE ]
+          Run the candidate CI and disposable compatibility matrix. No Stage 02 without completed gates and owner authorization.
+
+          — NIXIE
+          ENGINEERING INTELLIGENCE
+          MESSAGE
+          candidate_commit=$(git commit-tree "$actual_tree" -p "$UPSTREAM_COMMIT" -p "$bootstrap_commit" -F "$RUNNER_TEMP/commit-message")
+          git push --atomic origin "$UPSTREAM_COMMIT:refs/heads/upstream" "$candidate_commit:refs/heads/stage/01"
+          printf 'Verified source branch commit: %s\n' "$candidate_commit"
