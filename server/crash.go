@@ -11,6 +11,7 @@ import (
 
 	"github.com/pterodactyl/wings/config"
 	"github.com/pterodactyl/wings/environment"
+	"github.com/pterodactyl/wings/internal/nodeaevor/stage06restart"
 	"github.com/pterodactyl/wings/internal/nodeaevor/stage14crash"
 )
 
@@ -19,6 +20,7 @@ type CrashHandler struct {
 
 	// Tracks the time of the last server crash event.
 	lastCrash time.Time
+	budget    stage06restart.Budget
 }
 
 // Returns the time of the last crash for this server instance.
@@ -92,6 +94,20 @@ func (s *Server) handleServerCrash() error {
 		return &crashTooFrequent{}
 	}
 
+	policy := config.Get().System.CrashDetection
+	admitted := true
+	if policy.NodeAevorMaxRestarts != 0 && (policy.NodeAevorRestartWindow < 60 || policy.NodeAevorRestartWindow > 86400 || timeout < 0 || timeout > policy.NodeAevorRestartWindow) {
+		admitted = false
+	} else if policy.NodeAevorDurableRestartBudget {
+		admitted = stage06restart.ReserveDurable(config.Get().System.RootDirectory, s.ID(), time.Now(), policy.NodeAevorMaxRestarts, time.Duration(policy.NodeAevorRestartWindow)*time.Second, time.Duration(timeout)*time.Second)
+	} else {
+		admitted = s.crasher.budget.Reserve(time.Now(), policy.NodeAevorMaxRestarts, time.Duration(policy.NodeAevorRestartWindow)*time.Second, time.Duration(timeout)*time.Second)
+	}
+	if !admitted {
+		s.PublishConsoleOutputFromDaemon("Aborting automatic restart: NodeAevor restart budget or cooldown exceeded (or invalid policy).")
+		return &crashTooFrequent{}
+	}
+	// Existing HandlePowerAction owns transfer, restore, install and cutover guards.
 	s.crasher.SetLastCrash(time.Now())
 
 	return errors.Wrap(s.HandlePowerAction(PowerActionStart), "failed to start server after crash detection")

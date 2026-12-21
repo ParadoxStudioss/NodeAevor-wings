@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/pterodactyl/wings/config"
+	"github.com/pterodactyl/wings/internal/nodeaevor/stage06archive"
 	"regexp"
 	"strconv"
 	"sync"
@@ -51,6 +53,7 @@ func (dsl *diskSpaceLimiter) Trigger() {
 // output lines to determine if the server is started yet, and if the output is
 // not being throttled, will send the data over to the websocket.
 func (s *Server) processConsoleOutputEvent(v []byte) {
+	stage06archive.Observe(config.Get().System.RootDirectory, s.ID(), v)
 	// Always check the console output, including lines that are throttled, so that
 	// the line marking the server as started is not missed. Lines are checked in
 	// the order they are read.

@@ -281,6 +281,11 @@ type CrashDetection struct {
 	// to be automatically restarted, this value is used to prevent servers from
 	// becoming stuck in a boot-loop after multiple consecutive crashes.
 	Timeout int `default:"60" json:"timeout"`
+
+	// Optional per-server admission budget; zero keeps stock behavior.
+	NodeAevorMaxRestarts   int `default:"0" yaml:"nodeaevor_max_restarts"`
+	NodeAevorRestartWindow int `default:"600" yaml:"nodeaevor_restart_window"`
+	NodeAevorDurableRestartBudget bool `default:"false" yaml:"nodeaevor_durable_restart_budget"`
 }
 
 type Backups struct {
